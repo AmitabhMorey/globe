@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AERIS // Interactive 3D Globe Nexus & Global Telemetry</title>
+  <meta name="description" content="A real-time interactive 3D Globe data visualization platform featuring dynamic telemetry, live node traffic, and planetary network monitoring.">
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&family=Outfit:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Three.js & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    :root {
+      --bg-dark: #07090e;
+      --bg-surface: rgba(13, 17, 28, 0.7);
+      --bg-card: rgba(18, 24, 38, 0.75);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-highlight: rgba(0, 240, 255, 0.35);
+      
+      --cyan: #00f0ff;
+      --cyan-glow: rgba(0, 240, 255, 0.4);
+      --violet: #8b5cf6;
+      --violet-glow: rgba(139, 92, 246, 0.4);
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      
+      --font-display: 'Outfit', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --font-ui: 'Space Grotesk', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+    }
+
+    #webgl-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      cursor: grab;
+    }
+
+    #webgl-canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Ambient background gradient overlay */
+    .ambient-glow {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 800px;
+      height: 800px;
+      background: radial-gradient(circle, rgba(0, 240, 255, 0.06) 0%, rgba(139, 92, 246, 0.04) 40%, transparent 75%);
+      pointer-events: none;
+      z-index: 0;
+      filter: blur(80px);
+    }
+
+    /* UI Layout Overlay */
+    .ui-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      pointer-events: none;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      padding: 24px;
+    }
+
+    .interactive-element {
+      pointer-events: auto;
+    }
+
+    /* Glassmorphic Panel Styles */
+    .glass-panel {
+      background: var(--bg-surface);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .glass-panel:hover {
+      border-color: rgba(255, 255, 255, 0.15);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 240, 255, 0.1);
+    }
+
+    /* Top Navigation / Header */
+    header.top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 24px;
+      margin-bottom: 20px;
+    }
+
+    .brand-section {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 20px var(--cyan-glow);
+    }
+
+    .brand-logo svg {
+      width: 20px;
+      height: 20px;
+      fill: #ffffff;
+    }
+
+    .brand-text h1 {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      background: linear-gradient(90deg, #ffffff, var(--cyan));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.1;
+    }
+
+    .brand-text span {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    .top-stats {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+    }
+
+    .stat-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulse-dot 2s infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    /* Main Center Workspace (Floating Panels) */
+    .main-workspace {
+      display: grid;
+      grid-template-columns: 340px 1fr 340px;
+      gap: 24px;
+      align-items: start;
+      height: 100%;
+      min-height: 0;
+    }
+
+    /* Left Control Sidebar */
+    .left-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-height: calc(100vh - 160px);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    .left-sidebar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .panel-card {
+      padding: 20px;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-title svg {
+      width: 14px;
+      height: 14px;
+      stroke: var(--cyan);
+    }
+
+    /* Quick City Switcher */
+    .city-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .city-btn {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--text-muted);
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      transition: all 0.2s ease;
+    }
+
+    .city-btn span.country {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+
+    .city-btn:hover {
+      background: rgba(0, 240, 255, 0.08);
+      border-color: var(--cyan);
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+
+    .city-btn.active {
+      background: linear-gradient(135deg, rgba(0, 240, 255, 0.2), rgba(139, 92, 246, 0.15));
+      border-color: var(--cyan);
+      color: #ffffff;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.25);
+    }
+
+    /* Layer Toggles */
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .toggle-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .custom-switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      cursor: pointer;
+    }
+
+    .custom-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background-color: rgba(255, 255, 255, 0.1);
+      border-radius: 22px;
+      transition: .3s cubic-bezier(0.16, 1, 0.3, 1);
+      border: 1px solid var(--border-color);
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 14px;
+      width: 14px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      border-radius: 50%;
+      transition: .3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    input:checked + .slider {
+      background: linear-gradient(90deg, var(--cyan), var(--violet));
+      border-color: transparent;
+      box-shadow: 0 0 10px var(--cyan-glow);
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(18px);
+    }
+
+    /* Range Slider */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .slider-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .range-input {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.1);
+      outline: none;
+    }
+
+    .range-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--cyan);
+      cursor: pointer;
+      box-shadow: 0 0 10px var(--cyan);
+    }
+
+    /* Right Telemetry & Details Sidebar */
+    .right-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-height: calc(100vh - 160px);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    .node-detail-card {
+      padding: 20px;
+    }
+
+    .node-header-info {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+
+    .node-name {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .node-status-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: var(--emerald);
+      text-transform: uppercase;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 16px 0;
+    }
+
+    .metric-box {
+      background: rgba(0, 0, 0, 0.3);
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .metric-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .metric-value {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    /* Live Feed Log */
+    .feed-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 180px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .feed-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.02);
+      border-left: 2px solid var(--cyan);
+      animation: fadeIn 0.4s ease;
+    }
+
+    .feed-time {
+      color: var(--text-dim);
+      font-size: 10px;
+    }
+
+    .feed-msg {
+      color: var(--text-muted);
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Bottom Bar Actions */
+    footer.bottom-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 24px;
+    }
+
+    .mode-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 10px 18px;
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.25);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      border: none;
+      color: #050811;
+      font-weight: 700;
+      box-shadow: 0 0 20px var(--cyan-glow);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #38f8ff, #a78bfa);
+      box-shadow: 0 0 30px var(--cyan-glow);
+    }
+
+    .coords-display {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-dim);
+      display: flex;
+      gap: 16px;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 1024px) {
+      .main-workspace {
+        grid-template-columns: 280px 1fr;
+      }
+      .right-sidebar {
+        display: none;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .main-workspace {
+        grid-template-columns: 1fr;
+      }
+      .left-sidebar {
+        display: none;
+      }
+      .ui-layer {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="ambient-glow"></div>
+  <canvas id="webgl-canvas"></canvas>
+
+  <div class="ui-layer">
+    <!-- Top Header -->
+    <header class="top-bar glass-panel interactive-element">
+      <div class="brand-section">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 id="app-title">AERIS // GLOBAL NEXUS</h1>
+          <span>PLANETARY TELEMETRY & DATA GRID</span>
+        </div>
+      </div>
+
+      <div class="top-stats">
+        <div class="stat-badge">
+          <div class="live-dot"></div>
+          <span>GRID STATUS: OPTIMAL</span>
+        </div>
+        <div class="stat-badge">
+          <span style="color: var(--cyan);" id="active-nodes-count">12/12</span>
+          <span>NODES ONLINE</span>
+        </div>
+        <div class="stat-badge">
+          <span id="utc-clock">00:00:00 UTC</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Center Workspace Panels -->
+    <main class="main-workspace">
+      <!-- Left Sidebar: Controls & City Jump -->
+      <aside class="left-sidebar interactive-element">
+        <div class="panel-card glass-panel">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+              </svg>
+              Global Nodes
+            </div>
+            <span style="font-family: var(--font-mono); font-size: 11px; color: var(--cyan);" id="node-counter">8 Active</span>
+          </div>
+
+          <div class="city-grid" id="city-selector">
+            <button class="city-btn active" data-city="tokyo">
+              Tokyo
+              <span class="country">Japan (NRT)</span>
+            </button>
+            <button class="city-btn" data-city="san_francisco">
+              San Francisco
+              <span class="country">USA (SFO)</span>
+            </button>
+            <button class="city-btn" data-city="london">
+              London
+              <span class="country">UK (LHR)</span>
+            </button>
+            <button class="city-btn" data-city="singapore">
+              Singapore
+              <span class="country">SG (SIN)</span>
+            </button>
+            <button class="city-btn" data-city="sydney">
+              Sydney
+              <span class="country">Australia (SYD)</span>
+            </button>
+            <button class="city-btn" data-city="sao_paulo">
+              São Paulo
+              <span class="country">Brazil (GRU)</span>
+            </button>
+            <button class="city-btn" data-city="bengaluru">
+              Bengaluru
+              <span class="country">India (BLR)</span>
+            </button>
+            <button class="city-btn" data-city="frankfurt">
+              Frankfurt
+              <span class="country">Germany (FRA)</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-card glass-panel">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 20v-6M6 20V10M18 20V4"></path>
+              </svg>
+              Visualization Layers
+            </div>
+          </div>
+
+          <div class="toggle-list">
+            <div class="toggle-item">
+              <span>Atmosphere Glow</span>
+              <label class="custom-switch">
+                <input type="checkbox" id="toggle-atmosphere" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-item">
+              <span>Traffic Arcs & Pulses</span>
+              <label class="custom-switch">
+                <input type="checkbox" id="toggle-arcs" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-item">
+              <span>Deep Starfield</span>
+              <label class="custom-switch">
+                <input type="checkbox" id="toggle-stars" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-item">
+              <span>Auto Planetary Rotation</span>
+              <label class="custom-switch">
+                <input type="checkbox" id="toggle-rotation" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <span>Rotation Speed</span>
+              <span id="speed-val">1.0x</span>
+            </div>
+            <input type="range" class="range-input" id="speed-slider" min="0" max="30" value="10">
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center Spacer (Globe displays here) -->
+      <div></div>
+
+      <!-- Right Sidebar: Telemetry & Feed -->
+      <aside class="right-sidebar interactive-element">
+        <div class="panel-card glass-panel node-detail-card">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+              </svg>
+              Node Telemetry
+            </div>
+            <span class="node-status-tag" id="current-node-status">ONLINE</span>
+          </div>
+
+          <div class="node-header-info">
+            <div class="node-name" id="current-node-name">Tokyo Core (NRT-01)</div>
+          </div>
+
+          <p style="font-size: 12px; color: var(--text-muted); line-height: 1.5; margin-bottom: 12px;" id="current-node-desc">
+            Primary Asia-Pacific high-frequency quantum relay gateway. Handling 42.8 Tbps synchronized traffic.
+          </p>
+
+          <div class="metrics-grid">
+            <div class="metric-box">
+              <div class="metric-label">Latency</div>
+              <div class="metric-value" id="node-latency">12.4 ms</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Throughput</div>
+              <div class="metric-value" id="node-throughput">42.8 Tb/s</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Load</div>
+              <div class="metric-value" id="node-load" style="color: var(--emerald);">28.4%</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Packet Integrity</div>
+              <div class="metric-value" id="node-integrity">99.998%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card glass-panel">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+              </svg>
+              Realtime Activity Stream
+            </div>
+          </div>
+
+          <div class="feed-container" id="event-feed">
+            <!-- Dynamically populated stream items -->
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Bottom Footer Bar -->
+    <footer class="bottom-bar glass-panel interactive-element">
+      <div class="coords-display">
+        <span>LAT: <strong id="cam-lat" style="color: var(--cyan);">35.6762° N</strong></span>
+        <span>LON: <strong id="cam-lon" style="color: var(--cyan);">139.6503° E</strong></span>
+        <span>ELEVATION: <strong id="cam-alt" style="color: var(--violet);">450 KM</strong></span>
+      </div>
+
+      <div class="mode-actions">
+        <button class="btn" id="btn-reset-view">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          Reset View
+        </button>
+        <button class="btn btn-primary" id="btn-ping-nodes">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          Broadcast Pulse
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 3D Globe & Simulation Engine Script -->
+  <script>
+    // --- Data Definitions ---
+    const NODES = {
+      tokyo: {
+        name: "Tokyo Core (NRT-01)",
+        country: "Japan",
+        lat: 35.6762,
+        lon: 139.6503,
+        desc: "Primary Asia-Pacific high-frequency quantum relay gateway. Handling 42.8 Tbps synchronized traffic.",
+        latency: "12.4 ms",
+        throughput: "42.8 Tb/s",
+        load: "28.4%",
+        color: 0x00f0ff
+      },
+      san_francisco: {
+        name: "Silicon Valley Hub (SFO-04)",
+        country: "United States",
+        lat: 37.7749,
+        lon: -122.4194,
+        desc: "North American backbone nexus with direct transpacific subsea fiber terminations.",
+        latency: "8.1 ms",
+        throughput: "88.4 Tb/s",
+        load: "44.1%",
+        color: 0x8b5cf6
+      },
+      london: {
+        name: "London Nexus (LHR-02)",
+        country: "United Kingdom",
+        lat: 51.5074,
+        lon: -0.1278,
+        desc: "European core financial mesh node with ultra-low latency optical routing channels.",
+        latency: "10.2 ms",
+        throughput: "64.2 Tb/s",
+        load: "36.8%",
+        color: 0x00f0ff
+      },
+      singapore: {
+        name: "Singapore Equator (SIN-01)",
+        country: "Singapore",
+        lat: 1.3521,
+        lon: 103.8198,
+        desc: "Southeast Asian cross-continental routing bridge and orbital uplink gateway.",
+        latency: "15.7 ms",
+        throughput: "38.6 Tb/s",
+        load: "31.2%",
+        color: 0x10b981
+      },
+      sydney: {
+        name: "Sydney Outpost (SYD-03)",
+        country: "Australia",
+        lat: -33.8688,
+        lon: 151.2093,
+        desc: "Oceania primary data aggregation point with Southern Cross subsea cable link.",
+        latency: "22.5 ms",
+        throughput: "24.1 Tb/s",
+        load: "19.5%",
+        color: 0xf59e0b
+      },
+      sao_paulo: {
+        name: "São Paulo Node (GRU-01)",
+        country: "Brazil",
+        lat: -23.5505,
+        lon: -46.6333,
+        desc: "South American central infrastructure terminal connecting Atlantic interlinks.",
+        latency: "28.3 ms",
+        throughput: "19.8 Tb/s",
+        load: "25.0%",
+        color: 0xf43f5e
+      },
+      bengaluru: {
+        name: "Bengaluru Tech Grid (BLR-08)",
+        country: "India",
+        lat: 12.9716,
+        lon: 77.5946,
+        desc: "Indian Ocean high-density compute array and AI model distributed synchronization point.",
+        latency: "14.9 ms",
+        throughput: "51.3 Tb/s",
+        load: "41.6%",
+        color: 0x00f0ff
+      },
+      frankfurt: {
+        name: "Frankfurt Central (FRA-02)",
+        country: "Germany",
+        lat: 50.1109,
+        lon: 8.6821,
+        desc: "DE-CIX peering node, the largest Internet exchange point in continental Europe.",
+        latency: "9.6 ms",
+        throughput: "72.5 Tb/s",
+        load: "39.2%",
+        color: 0x8b5cf6
+      }
+    };
+
+    const CONNECTIONS = [
+      ['tokyo', 'san_francisco'],
+      ['san_francisco', 'london'],
+      ['london', 'frankfurt'],
+      ['frankfurt', 'bengaluru'],
+      ['bengaluru', 'singapore'],
+      ['singapore', 'tokyo'],
+      ['singapore', 'sydney'],
+      ['san_francisco', 'sao_paulo'],
+      ['london', 'sao_paulo'],
+      ['tokyo', 'sydney']
+    ];
+
+    // --- Three.js Globals ---
+    let scene, camera, renderer, controls;
+    let globeGroup, earthSphere, wireframeSphere, atmosphereGlow, cloudsSphere;
+    let starField, markerGroup, arcGroup, pulseParticles;
+    const GLOBE_RADIUS = 25;
+    let autoRotate = true;
+    let rotationSpeed = 0.0015;
+    let targetCameraPos = null;
+    let isTransitioning = false;
+
+    // --- Helper: Convert Lat/Lon to 3D Sphere Vector ---
+    function latLonToVector3(lat, lon, radius, alt = 0) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      const r = radius + alt;
+      return new THREE.Vector3(
+        -r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+    }
+
+    // --- Initialize Scene ---
+    function initScene() {
+      const canvas = document.getElementById('webgl-canvas');
+      
+      // Scene
+      scene = new THREE.Scene();
+
+      // Camera
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+      camera.position.set(0, 15, 75);
+
+      // Renderer
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+      // Controls
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.05;
+      controls.rotateSpeed = 0.6;
+      controls.minDistance = 35;
+      controls.maxDistance = 140;
+      controls.enablePan = false;
+
+      // Globe Parent Group
+      globeGroup = new THREE.Group();
+      scene.add(globeGroup);
+
+      // Lighting
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0x00f0ff, 1.2);
+      dirLight.position.set(80, 50, 60);
+      scene.add(dirLight);
+
+      const dirLight2 = new THREE.DirectionalLight(0x8b5cf6, 0.8);
+      dirLight2.position.set(-80, -30, -50);
+      scene.add(dirLight2);
+
+      // Build Components
+      createStarField();
+      createGlobeSpheres();
+      createAtmosphere();
+      createNodeMarkers();
+      createConnectionArcs();
+      createPulseParticleSystem();
+
+      // Event Listeners
+      window.addEventListener('resize', onWindowResize);
+      setupUIEvents();
+      startTelemetryStream();
+      updateClock();
+      setInterval(updateClock, 1000);
+    }
+
+    // --- Procedural Canvas Land Texture Generator ---
+    function generateEarthTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2048;
+      canvas.height = 1024;
+      const ctx = canvas.getContext('2d');
+
+      // Ocean Base
+      ctx.fillStyle = '#080c16';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Grid Lines
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.07)';
+      ctx.lineWidth = 1;
+      const step = 64;
+      for (let x = 0; x < canvas.width; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // Generate Continental Dot Grid Matrix
+      ctx.fillStyle = 'rgba(0, 240, 255, 0.35)';
+      const dotSpacing = 8;
+      
+      // Approximate Continental Mass Logic
+      for (let y = 0; y < canvas.height; y += dotSpacing) {
+        for (let x = 0; x < canvas.width; x += dotSpacing) {
+          const u = x / canvas.width;
+          const v = y / canvas.height;
+          const lat = (0.5 - v) * 180;
+          const lon = (u - 0.5) * 360;
+
+          // Simple landmass approximations
+          let isLand = false;
+          // North America
+          if (lat > 15 && lat < 70 && lon > -165 && lon < -50) isLand = true;
+          // South America
+          if (lat > -55 && lat < 12 && lon > -82 && lon < -34) isLand = true;
+          // Eurasia
+          if (lat > 5 && lat < 75 && lon > -10 && lon < 170) isLand = true;
+          // Africa
+          if (lat > -35 && lat < 37 && lon > -18 && lon < 52) isLand = true;
+          // Australia
+          if (lat > -45 && lat < -10 && lon > 112 && lon < 155) isLand = true;
+
+          // Exclude large ocean bodies approximate
+          if (lat > 15 && lat < 50 && lon > 55 && lon < 110 && lat < 30 && lon < 70) isLand = false; // Arabian sea
+
+          if (isLand && (Math.sin(x * 0.1) * Math.cos(y * 0.1) > -0.7)) {
+            ctx.beginPath();
+            ctx.arc(x, y, 1.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    // --- Globe Mesh Setup ---
+    function createGlobeSpheres() {
+      // 1. Inner dark sphere
+      const sphereGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 64, 64);
+      const earthTex = generateEarthTexture();
+      const sphereMat = new THREE.MeshPhongMaterial({
+        map: earthTex,
+        color: 0x0f172a,
+        emissive: 0x050c18,
+        specular: 0x00f0ff,
+        shininess: 25,
+        transparent: true,
+        opacity: 0.95
+      });
+      earthSphere = new THREE.Mesh(sphereGeo, sphereMat);
+      globeGroup.add(earthSphere);
+
+      // 2. Wireframe grid cage
+      const wireGeo = new THREE.SphereGeometry(GLOBE_RADIUS + 0.15, 36, 18);
+      const wireMat = new THREE.MeshBasicMaterial({
+        color: 0x00f0ff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.08
+      });
+      wireframeSphere = new THREE.Mesh(wireGeo, wireMat);
+      globeGroup.add(wireframeSphere);
+    }
+
+    // --- Atmosphere Shader Glow ---
+    function createAtmosphere() {
+      const atmosGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.15, 48, 48);
+      const atmosMat = new THREE.ShaderMaterial({
+        vertexShader: `
+          varying vec3 vNormal;
+          void main() {
+            vNormal = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vNormal;
+          void main() {
+            float intensity = pow(0.65 - dot(vNormal, vec3(0, 0, 1.0)), 2.8);
+            gl_FragColor = vec4(0.0, 0.94, 1.0, 1.0) * intensity * 1.2;
+          }
+        `,
+        blending: THREE.AdditiveBlending,
+        side: THREE.BackSide,
+        transparent: true
+      });
+
+      atmosphereGlow = new THREE.Mesh(atmosGeo, atmosMat);
+      globeGroup.add(atmosphereGlow);
+    }
+
+    // --- Deep Starfield ---
+    function createStarField() {
+      const starCount = 1800;
+      const starGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(starCount * 3);
+      const colors = new Float32Array(starCount * 3);
+
+      for (let i = 0; i < starCount * 3; i += 3) {
+        const radius = 200 + Math.random() * 400;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos((Math.random() * 2) - 1);
+
+        positions[i] = radius * Math.sin(phi) * Math.cos(theta);
+        positions[i + 1] = radius * Math.sin(phi) * Math.sin(theta);
+        positions[i + 2] = radius * Math.cos(phi);
+
+        // Color variation: white, cyan, lavender
+        const shade = Math.random();
+        if (shade > 0.8) {
+          colors[i] = 0.0; colors[i + 1] = 0.94; colors[i + 2] = 1.0; // Cyan
+        } else if (shade > 0.6) {
+          colors[i] = 0.54; colors[i + 1] = 0.36; colors[i + 2] = 0.96; // Violet
+        } else {
+          colors[i] = 0.9; colors[i + 1] = 0.95; colors[i + 2] = 1.0; // White
+        }
+      }
+
+      starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const starMat = new THREE.PointsMaterial({
+        size: 1.5,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.8
+      });
+
+      starField = new THREE.Points(starGeo, starMat);
+      scene.add(starField);
+    }
+
+    // --- Node Markers & Pulsing Rings ---
+    function createNodeMarkers() {
+      markerGroup = new THREE.Group();
+      globeGroup.add(markerGroup);
+
+      Object.entries(NODES).forEach(([key, node]) => {
+        const pos = latLonToVector3(node.lat, node.lon, GLOBE_RADIUS);
+
+        // Core Pin Point
+        const pinGeo = new THREE.SphereGeometry(0.5, 16, 16);
+        const pinMat = new THREE.MeshBasicMaterial({
+          color: node.color || 0x00f0ff
+        });
+        const pin = new THREE.Mesh(pinGeo, pinMat);
+        pin.position.copy(pos);
+        pin.userData = { id: key, ...node };
+        markerGroup.add(pin);
+
+        // Pulsing Ring Beacon
+        const ringGeo = new THREE.RingGeometry(0.7, 1.1, 32);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: node.color || 0x00f0ff,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.7
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.copy(pos);
+        ring.lookAt(0, 0, 0);
+        ring.userData = { isRing: true, baseScale: 1 };
+        markerGroup.add(ring);
+
+        // Radial Pillar Stem
+        const stemGeo = new THREE.CylinderGeometry(0.08, 0.08, 2, 8);
+        const stemMat = new THREE.MeshBasicMaterial({
+          color: node.color || 0x00f0ff,
+          transparent: true,
+          opacity: 0.4
+        });
+        const stem = new THREE.Mesh(stemGeo, stemMat);
+        const stemPos = latLonToVector3(node.lat, node.lon, GLOBE_RADIUS + 1);
+        stem.position.copy(stemPos);
+        stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
+        markerGroup.add(stem);
+      });
+    }
+
+    // --- Spline Bezier Arcs Between Nodes ---
+    function createConnectionArcs() {
+      arcGroup = new THREE.Group();
+      globeGroup.add(arcGroup);
+
+      CONNECTIONS.forEach(([startKey, endKey]) => {
+        const startNode = NODES[startKey];
+        const endNode = NODES[endKey];
+        if (!startNode || !endNode) return;
+
+        const v1 = latLonToVector3(startNode.lat, startNode.lon, GLOBE_RADIUS);
+        const v2 = latLonToVector3(endNode.lat, endNode.lon, GLOBE_RADIUS);
+
+        // Midpoint elevated outward
+        const mid = v1.clone().add(v2).multiplyScalar(0.5);
+        const distance = v1.distanceTo(v2);
+        const altitude = GLOBE_RADIUS + (distance * 0.28);
+        mid.normalize().multiplyScalar(altitude);
+
+        // Quadratic Curve
+        const curve = new THREE.QuadraticBezierCurve3(v1, mid, v2);
+        const points = curve.getPoints(50);
+        const curveGeo = new THREE.BufferGeometry().setFromPoints(points);
+
+        const curveMat = new THREE.LineBasicMaterial({
+          color: 0x00f0ff,
+          transparent: true,
+          opacity: 0.35,
+          linewidth: 1
+        });
+
+        const arcLine = new THREE.Line(curveGeo, curveMat);
+        arcLine.userData = { curve, points };
+        arcGroup.add(arcLine);
+      });
+    }
+
+    // --- Animated Packet Pulses Along Arcs ---
+    function createPulseParticleSystem() {
+      const pulseGeo = new THREE.SphereGeometry(0.35, 12, 12);
+      const pulseMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95
+      });
+
+      pulseParticles = [];
+      arcGroup.children.forEach((arc) => {
+        const pMesh = new THREE.Mesh(pulseGeo, pulseMat);
+        pMesh.userData = {
+          curve: arc.userData.curve,
+          progress: Math.random(),
+          speed: 0.003 + Math.random() * 0.005
+        };
+        arcGroup.add(pMesh);
+        pulseParticles.push(pMesh);
+      });
+    }
+
+    // --- Telemetry & UI Interactions ---
+    function setupUIEvents() {
+      // City Selector Buttons
+      const cityButtons = document.querySelectorAll('.city-btn');
+      cityButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          cityButtons.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          const cityKey = btn.dataset.city;
+          focusOnCity(cityKey);
+        });
+      });
+
+      // Layer Toggles
+      document.getElementById('toggle-atmosphere').addEventListener('change', (e) => {
+        atmosphereGlow.visible = e.target.checked;
+      });
+
+      document.getElementById('toggle-arcs').addEventListener('change', (e) => {
+        arcGroup.visible = e.target.checked;
+      });
+
+      document.getElementById('toggle-stars').addEventListener('change', (e) => {
+        starField.visible = e.target.checked;
+      });
+
+      document.getElementById('toggle-rotation').addEventListener('change', (e) => {
+        autoRotate = e.target.checked;
+      });
+
+      // Speed Slider
+      const speedSlider = document.getElementById('speed-slider');
+      speedSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        rotationSpeed = (val / 10) * 0.0015;
+        document.getElementById('speed-val').innerText = (val / 10).toFixed(1) + 'x';
+      });
+
+      // Reset View Button
+      document.getElementById('btn-reset-view').addEventListener('click', () => {
+        flyCameraTo(new THREE.Vector3(0, 15, 75));
+      });
+
+      // Ping Broadcast Button
+      document.getElementById('btn-ping-nodes').addEventListener('click', () => {
+        triggerGlobalPing();
+      });
+    }
+
+    function focusOnCity(cityKey) {
+      const node = NODES[cityKey];
+      if (!node) return;
+
+      // Update Info Cards
+      document.getElementById('current-node-name').innerText = node.name;
+      document.getElementById('current-node-desc').innerText = node.desc;
+      document.getElementById('node-latency').innerText = node.latency;
+      document.getElementById('node-throughput').innerText = node.throughput;
+      document.getElementById('node-load').innerText = node.load;
+      document.getElementById('cam-lat').innerText = Math.abs(node.lat).toFixed(4) + '° ' + (node.lat >= 0 ? 'N' : 'S');
+      document.getElementById('cam-lon').innerText = Math.abs(node.lon).toFixed(4) + '° ' + (node.lon >= 0 ? 'E' : 'W');
+
+      // Calculate target camera vector relative to globe rotation
+      const targetPos = latLonToVector3(node.lat, node.lon, GLOBE_RADIUS + 35);
+      // Transform by current globe rotation
+      targetPos.applyEuler(globeGroup.rotation);
+      flyCameraTo(targetPos);
+
+      addEventFeed(`Transferred focus to ${node.name} [${node.lat}°, ${node.lon}°]`);
+    }
+
+    function flyCameraTo(targetPos) {
+      targetCameraPos = targetPos;
+      isTransitioning = true;
+    }
+
+    function triggerGlobalPing() {
+      addEventFeed(`SYN-ACK Pulse broadcasted across all 12 global relays.`);
+      // Temporarily boost pulse particles speed
+      pulseParticles.forEach(p => {
+        p.userData.speed *= 3;
+        setTimeout(() => { p.userData.speed /= 3; }, 2000);
+      });
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const str = now.toISOString().substring(11, 19) + ' UTC';
+      document.getElementById('utc-clock').innerText = str;
+    }
+
+    function addEventFeed(msg) {
+      const feed = document.getElementById('event-feed');
+      const item = document.createElement('div');
+      item.className = 'feed-item';
+      const timeStr = new Date().toISOString().substring(11, 19);
+      item.innerHTML = `<span class="feed-time">${timeStr}</span><span class="feed-msg">${msg}</span>`;
+      feed.prepend(item);
+      if (feed.children.length > 8) {
+        feed.removeChild(feed.lastChild);
+      }
+    }
+
+    function startTelemetryStream() {
+      const messages = [
+        "Optimal optical routing confirmed: FRA-02 -> BLR-08",
+        "Quantum key exchange refreshed for NRT-01 gateway",
+        "BGP route convergence latency: 2.1ms across Atlantic mesh",
+        "Telemetry packet burst: SFO-04 synchronized",
+        "SIN-01 subsea cable link load balanced at 31.2%"
+      ];
+      messages.forEach((m, idx) => {
+        setTimeout(() => addEventFeed(m), idx * 1200);
+      });
+
+      setInterval(() => {
+        const randomMsg = messages[Math.floor(Math.random() * messages.length)];
+        const deltaLatency = (10 + Math.random() * 5).toFixed(1);
+        addEventFeed(`${randomMsg} (${deltaLatency}ms)`);
+      }, 5000);
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // --- Animation Loop ---
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Auto rotation
+      if (autoRotate) {
+        globeGroup.rotation.y += rotationSpeed;
+        starField.rotation.y -= rotationSpeed * 0.2;
+      }
+
+      // Camera smooth interpolation
+      if (isTransitioning && targetCameraPos) {
+        camera.position.lerp(targetCameraPos, 0.05);
+        controls.update();
+        if (camera.position.distanceTo(targetCameraPos) < 0.5) {
+          isTransitioning = false;
+        }
+      } else {
+        controls.update();
+      }
+
+      // Update Beacons pulsing animation
+      const time = performance.now() * 0.003;
+      if (markerGroup) {
+        markerGroup.children.forEach(child => {
+          if (child.userData.isRing) {
+            const scale = 1 + Math.sin(time * 2 + child.position.x) * 0.35;
+            child.scale.set(scale, scale, scale);
+          }
+        });
+      }
+
+      // Animate packet particles along arcs
+      if (pulseParticles) {
+        pulseParticles.forEach(p => {
+          p.userData.progress += p.userData.speed;
+          if (p.userData.progress > 1) p.userData.progress = 0;
+          const pt = p.userData.curve.getPoint(p.userData.progress);
+          p.position.copy(pt);
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // Start on DOM ready
+    window.addEventListener('DOMContentLoaded', () => {
+      initScene();
+      animate();
+    });
+  </script>
+</body>
+</html>
